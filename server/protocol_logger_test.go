@@ -251,10 +251,8 @@ func benchmarkEvents(b *testing.B, name string, logged bool) {
 			if strings.HasSuffix(name, "_accessors") {
 				fn = func(m ProtocolMessage) {
 					count++
-					hotSink += m.ObjectID() + uint32(m.Client().c) + uint32(m.Direction)
-					if m.Interface() == "wl_display" && m.Name() == "error" {
-						hotSink++
-					}
+					iface, name := m.Interface(), m.Name()
+					hotSink += m.ObjectID() + uint32(m.Client().c) + uint32(m.Direction) + uint32(len(iface)+len(name))
 				}
 			}
 			if _, err := d.AddProtocolLogger(fn); err != nil {
