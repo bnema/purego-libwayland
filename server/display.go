@@ -55,7 +55,10 @@ var live = struct {
 	nextFD   uintptr
 	globals  map[uintptr]*Global
 	displays map[uintptr]*Display
-}{resources: map[uintptr]*Resource{}, binds: map[uintptr]BindFunc{}, clientGone: map[uintptr]func(){}, fds: map[uintptr]*Source{}, globals: map[uintptr]*Global{}, displays: map[uintptr]*Display{}}
+	// loggers maps AddProtocolLogger tokens to their callbacks.
+	loggers    map[uintptr]func(ProtocolMessage)
+	nextLogger uintptr
+}{resources: map[uintptr]*Resource{}, binds: map[uintptr]BindFunc{}, clientGone: map[uintptr]func(){}, fds: map[uintptr]*Source{}, globals: map[uintptr]*Global{}, displays: map[uintptr]*Display{}, loggers: map[uintptr]func(ProtocolMessage){}}
 
 // Display owns a wl_display. All methods except Do and Post must run on the
 // goroutine that calls Run, or before Run starts.
@@ -91,6 +94,7 @@ type Display struct {
 
 	// sources are the AddFD sources not yet removed (display goroutine only).
 	sources       map[*Source]struct{}
+	loggers       map[*loggerState]struct{}
 	filter        func(Client, *Global) bool
 	pendingGlobal *Global
 }
@@ -113,7 +117,7 @@ func NewDisplay() (*Display, error) {
 		wlDisplayDestroy(c)
 		return nil, fmt.Errorf("purego-libwayland: eventfd: %w", err)
 	}
-	d := &Display{c: c, loop: wlDisplayGetEventLoop(c), calls: make(chan func(), 64), wake: wake, stopped: make(chan struct{}), sources: map[*Source]struct{}{}}
+	d := &Display{c: c, loop: wlDisplayGetEventLoop(c), calls: make(chan func(), 64), wake: wake, stopped: make(chan struct{}), sources: map[*Source]struct{}{}, loggers: map[*loggerState]struct{}{}}
 	// The callback only drains the counter; Run then executes queued calls.
 	if d.wakeSrc = wlEventLoopAddFD(d.loop, int32(wake), 1 /* WL_EVENT_READABLE */, cbWake, 0); d.wakeSrc == 0 {
 		unix.Close(wake)
@@ -253,6 +257,12 @@ func (d *Display) destroy() {
 	}
 	clear(d.sources)
 	wlDisplayDestroyClients(d.c)
+	// wl_display_destroy unlinks the logger list but does not free the
+	// loggers: destroy them while the display still exists.
+	for l := range d.loggers {
+		l.remove()
+	}
+	clear(d.loggers)
 	wlEventSourceRemove(d.wakeSrc)
 	wlDisplayDestroy(d.c)
 	delete(live.displays, d.c)
@@ -653,8 +663,10 @@ func (r *Resource) Destroy() {
 
 // eventArgs holds the wl_argument array of the event being posted.
 // libwayland copies it before wl_resource_post_event_array returns.
-// Display goroutine only; post_event_array does not call back into Go, so
-// PostEvent is not re-entrant. No protocol event has more than 8 arguments.
+// Display goroutine only. post_event_array may call back into Go only through
+// a protocol logger, after it copied the array; a logger must not post
+// events, so PostEvent is not re-entrant. No protocol event has more than 8
+// arguments.
 var eventArgs [16]Arg
 
 // PostEvent sends an event. Arguments must match the event signature; build

@@ -42,6 +42,8 @@ var (
 	symFixesAckGlobalRemove uintptr
 	// wl_client_get_object, the fallback path of PostImplementationError.
 	symClientGetObject uintptr
+	// Protocol loggers (protocol_logger.go).
+	symDisplayAddProtocolLogger, symProtocolLoggerDestroy uintptr
 
 	// Shared C callbacks. purego callbacks are never freed, so there is one
 	// of each for the whole process.
@@ -52,6 +54,7 @@ var (
 	cbWake         uintptr
 	cbFD           uintptr
 	cbGlobalFilter uintptr
+	cbLogger       uintptr
 )
 
 func load() error {
@@ -96,6 +99,8 @@ func load() error {
 			{"wl_resource_set_dispatcher", &symResourceSetDispatcher},
 			{"wl_resource_post_event_array", &symResourcePostEventArr},
 			{"wl_resource_destroy", &symResourceDestroy},
+			{"wl_display_add_protocol_logger", &symDisplayAddProtocolLogger},
+			{"wl_protocol_logger_destroy", &symProtocolLoggerDestroy},
 		} {
 			*entry.sym, err = purego.Dlsym(lib, entry.name)
 			if err != nil {
@@ -141,6 +146,12 @@ func load() error {
 		})
 		cbWake = purego.NewCallbackInts(func(a *purego.CallbackArgs) uintptr {
 			return uintptr(uint32(wake(int32(a.Int(0)), uint32(a.Int(1)), a.Int(2))))
+		})
+		cbLogger = purego.NewCallbackInts(func(a *purego.CallbackArgs) uintptr {
+			// C memory owned by libwayland; reinterpret pointer bits without uintptr-to-pointer conversion.
+			msg := a.Int(2)
+			protocolLogged(a.Int(0), uint32(a.Int(1)), *(*unsafe.Pointer)(unsafe.Pointer(&msg)))
+			return 0
 		})
 		cbGlobalFilter = purego.NewCallbackInts(func(a *purego.CallbackArgs) uintptr { return uintptr(globalFilter(a.Int(0), a.Int(1), a.Int(2))) })
 		cbFD = purego.NewCallbackInts(func(a *purego.CallbackArgs) uintptr {

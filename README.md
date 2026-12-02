@@ -51,6 +51,19 @@ It uses `wl_client_post_implementation_error` (libwayland 1.21+) and, on older
 libraries, posts the same error on the client's `wl_display` object. It returns
 false for a zero `Client`. Display goroutine only.
 
+## Protocol loggers
+
+`Display.AddProtocolLogger(fn)` calls `fn` for every dispatched request and
+every sent event (`wl_display_add_protocol_logger`). The `ProtocolMessage` is
+valid only during `fn`; its `Interface`, `Name` and `Signature` strings live for
+the process, and its arguments (fds included) are borrowed. `wl_display.error`
+events are logged too, including errors libwayland posts itself, so a logger
+sees the protocol errors that disconnect a client (not hangups or socket
+failures). Delivering a message does not allocate. A logger must not block,
+post events or destroy resources, and `Remove` must not run inside one.
+Protocol payloads can hold user data: filter what you write to logs.
+Display goroutine only.
+
 ## License
 
 MIT, see `LICENSE`.
