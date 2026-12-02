@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"runtime"
+	"strings"
 	"testing"
 
 	"golang.org/x/sys/unix"
@@ -246,7 +247,17 @@ func benchmarkEvents(b *testing.B, name string, logged bool) {
 			return
 		}
 		if logged {
-			if _, err := d.AddProtocolLogger(func(m ProtocolMessage) { count++; hotSink += m.ObjectID() + m.Opcode() }); err != nil {
+			fn := func(m ProtocolMessage) { count++; hotSink += m.ObjectID() + m.Opcode() }
+			if strings.HasSuffix(name, "_accessors") {
+				fn = func(m ProtocolMessage) {
+					count++
+					hotSink += m.ObjectID() + uint32(m.Client().c) + uint32(m.Direction)
+					if m.Interface() == "wl_display" && m.Name() == "error" {
+						hotSink++
+					}
+				}
+			}
+			if _, err := d.AddProtocolLogger(fn); err != nil {
 				b.Error(err)
 				return
 			}
@@ -275,3 +286,8 @@ func benchmarkEvents(b *testing.B, name string, logged bool) {
 
 func BenchmarkEventsUnlogged(b *testing.B) { benchmarkEvents(b, "bench_events_unlogged", false) }
 func BenchmarkEventsLogged(b *testing.B)   { benchmarkEvents(b, "bench_events_logged", true) }
+
+// BenchmarkEventsLoggedAccessors reads what a per-client trace reads.
+func BenchmarkEventsLoggedAccessors(b *testing.B) {
+	benchmarkEvents(b, "bench_events_logged_accessors", true)
+}
