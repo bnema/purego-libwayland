@@ -350,6 +350,14 @@ func TestOnDestroyOnDisplayClose(t *testing.T) {
 		t.Fatal(err)
 	}
 	n := 0
+	if d.Closing() {
+		t.Fatal("Closing before Close")
+	}
+	c.OnDestroy(func() {
+		if !d.Closing() {
+			t.Error("Closing false in a teardown listener")
+		}
+	})
 	c.OnDestroy(func() { n++ })
 	c.OnDestroy(func() { n += 10 })
 	d.Close()

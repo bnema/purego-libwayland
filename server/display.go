@@ -576,6 +576,11 @@ func (d *Display) Do(fn func()) bool {
 // Stopped is closed after Run returns and the display is destroyed.
 func (d *Display) Stopped() <-chan struct{} { return d.stopped }
 
+// Closing reports whether the display is being destroyed. It is already true
+// when the client destroy listeners run during that teardown, so a listener
+// can tell "the whole display goes" from "this client was disconnected".
+func (d *Display) Closing() bool { return d.closed.Load() }
+
 // LiveResources reports resources not yet destroyed. Display goroutine only.
 func LiveResources() int { return len(live.resources) }
 
